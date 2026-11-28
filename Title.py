@@ -8,7 +8,7 @@ class Title:
         self.joystick = joystick
         self.menu = ["게임 시작", "게임 종료"]
         self.cursor = 0
-        self.best = None                          # 최고 기록(초). 기록 저장은 나중에 추가
+        self.best = None                          # 최고 기록(초). main에서 Record 값으로 채움
         self.background = self.build_background() # 바뀌지 않는 부분은 한 번만 그림
 
     def build_background(self):

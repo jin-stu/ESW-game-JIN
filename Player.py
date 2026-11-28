@@ -11,6 +11,7 @@ class Player:
         self.facing = DOWN
         self.step = 0                               # 걸은 프레임 수 (애니메이션용)
         self.hidden = False
+        self.hide_spot = None                       # 숨은 곳 칸 (매복 판정에 사용)
 
     def update(self, joystick, game_map):
         # 숨어 있으면 A로 나오기만 가능
@@ -72,6 +73,7 @@ class Player:
         front = {DOWN: (0, 1), UP: (0, -1), RIGHT: (1, 0), LEFT: (-1, 0)}[self.facing]
         if game_map.get(tx + front[0], ty + front[1]) in HIDE_SPOTS:
             self.hidden = True
+            self.hide_spot = (tx + front[0], ty + front[1])
 
     def draw(self, image, camera_x, camera_y):
         if self.hidden:

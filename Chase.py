@@ -3,7 +3,7 @@ from PIL import Image, ImageDraw
 from Map import Map
 from Player import Player
 from Chaser import Chaser
-from config import SCREEN, TILE, FPS, EXITS, ENTER_DELAY, REENTER_DELAY, FONT_SMALL
+from config import SCREEN, TILE, FPS, EXITS, ENTER_DELAY, REENTER_DELAY, AMBUSH_CHANCE, FONT_SMALL
 
 
 class Chase:
@@ -18,6 +18,8 @@ class Chase:
         self.enter_room = None              # 술래가 들어올 방
         self.enter_door = None              # 술래가 들어올 문 칸 (E)
         self.enter_spot = None              # 플레이어가 그 방에 들어온 칸
+        self.ambush_frames = 0              # 매복 장면이 남은 프레임 (0이면 매복 아님)
+        self.red = Image.new("RGBA", (SCREEN, SCREEN), (120, 0, 20, 70))  # 매복 장면 붉은 화면
         self.veil = Image.new("RGBA", (SCREEN, SCREEN), (0, 0, 10, 200))   # 숨었을 때 시야 제한
 
     def change_room(self, room, tx, ty):
@@ -29,8 +31,18 @@ class Chase:
 
     def update(self):
         # 반환값: 게임이 끝났으면 엔딩 종류("caught"), 아니면 None
+        if self.ambush_frames > 0:          # 매복 장면 재생 중: 입력 받지 않고 기다렸다가 엔딩
+            self.ambush_frames -= 1
+            if self.ambush_frames == 0:
+                return "ambush"
+            return None
+
         self.frames += 1
+        was_hidden = self.player.hidden
         self.player.update(self.joystick, self.map)
+        if not was_hidden and self.player.hidden:
+            if self.check_ambush():
+                return None
         self.check_exit()
 
         self.update_enter_timer()
@@ -46,6 +58,23 @@ class Chase:
         elif visible and self.is_caught():
             return "caught"
         return None
+
+    def check_ambush(self):
+        # 방금 숨었을 때: 술래가 이 방에 없으면 AMBUSH_CHANCE 확률로 그 안에 먼저 숨어 있음
+        if self.chaser.room == self.room:
+            return False
+        if random.random() >= AMBUSH_CHANCE:
+            return False
+        self.player.hidden = False
+        self.chaser.room = self.room
+        self.chaser.set_tile(self.player.hide_spot[0], self.player.hide_spot[1])
+        opposite = {0: 1, 1: 0, 2: 3, 3: 2}             # 아래<->위, 오른쪽<->왼쪽
+        self.chaser.facing = opposite[self.player.facing]  # 플레이어를 마주 봄
+        self.chaser.step = 0
+        self.chaser.say("여기 있었네?", 2)
+        self.enter_timer = 0                             # 따라 들어오기는 취소
+        self.ambush_frames = 2 * FPS                     # 2초 보여 주고 엔딩
+        return True
 
     def chaser_left(self):
         # 술래가 찾다가 포기하고 나감 -> REENTER_DELAY초 뒤 이 방의 아무 문으로 다시 들어옴
@@ -132,6 +161,9 @@ class Chase:
 
         if self.player.hidden:
             image.alpha_composite(self.veil)
+
+        if self.ambush_frames > 0:
+            image.alpha_composite(self.red)
 
         # 술래 말풍선 (시야 제한 위에 그려서 숨어 있어도 보임)
         if self.chaser.room == self.room and self.chaser.bubble_frames > 0:

@@ -4,12 +4,15 @@ from Joystick import Joystick
 from Title import Title
 from Chase import Chase
 from Ending import Ending
+from Record import Record
 from config import FRAME_TIME, SCREEN
 
 
 def main():
     joystick = Joystick()
+    record = Record()                         # data/record.json 에서 최고 기록 불러오기
     title = Title(joystick)
+    title.best = record.best
     chase = None
     ending = None
     state = "TITLE"                           # 지금 화면: TITLE, CHASE, ENDING
@@ -28,13 +31,12 @@ def main():
             image = title.draw()
 
         elif state == "CHASE":
-            result = chase.update()           # 엔딩 종류("caught") / None
+            result = chase.update()           # 엔딩 종류("caught", "ambush") / None
             image = chase.draw()
             if result is not None:
                 seconds = chase.seconds()
-                new_best = title.best is None or seconds > title.best
-                if new_best:
-                    title.best = seconds      # 최고 기록 갱신 (파일 저장은 나중에)
+                new_best = record.update(seconds) # 최고 기록이면 파일에 저장
+                title.best = record.best
                 ending = Ending(joystick, result, seconds, new_best)
                 state = "ENDING"
 
