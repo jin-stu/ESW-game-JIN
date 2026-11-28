@@ -1,8 +1,9 @@
+import random
 from PIL import Image, ImageDraw
 from Map import Map
 from Player import Player
 from Chaser import Chaser
-from config import SCREEN, TILE, FPS, EXITS, ENTER_DELAY, FONT_SMALL
+from config import SCREEN, TILE, FPS, EXITS, ENTER_DELAY, REENTER_DELAY, FONT_SMALL
 
 
 class Chase:
@@ -34,12 +35,25 @@ class Chase:
 
         self.update_enter_timer()
 
+        if self.chaser.room is None:        # 술래가 방 밖에 있음 (다시 들어올 때까지 대기)
+            return None
+
         # 술래는 자기가 있는 방의 맵에서 움직임 (다른 방에 있어도 문 쪽으로 걸어감)
         visible = self.chaser.room == self.room and not self.player.hidden
-        self.chaser.update(self.maps[self.chaser.room], self.player.foot_tile(), visible)
-        if visible and self.is_caught():
+        result = self.chaser.update(self.maps[self.chaser.room], self.player.foot_tile(), visible)
+        if result == "left":
+            self.chaser_left()
+        elif visible and self.is_caught():
             return "caught"
         return None
+
+    def chaser_left(self):
+        # 술래가 찾다가 포기하고 나감 -> REENTER_DELAY초 뒤 이 방의 아무 문으로 다시 들어옴
+        self.chaser.room = None
+        self.enter_room = self.room
+        self.enter_door = random.choice(self.map.doors())
+        self.enter_spot = self.chaser.last_seen    # 다시 들어오면 마지막으로 본 곳부터 확인
+        self.enter_timer = REENTER_DELAY * FPS
 
     def is_caught(self):
         # 두 발밑 박스가 겹치면 잡힘
@@ -119,9 +133,9 @@ class Chase:
         if self.player.hidden:
             image.alpha_composite(self.veil)
 
-        # 두리번거릴 때 말풍선 (시야 제한 위에 그려서 숨어 있어도 보임)
-        if self.chaser.room == self.room and self.chaser.look > 0:
-            self.draw_bubble(image, self.chaser.x - cx + 8, self.chaser.y - cy - 4, "어디 있어?")
+        # 술래 말풍선 (시야 제한 위에 그려서 숨어 있어도 보임)
+        if self.chaser.room == self.room and self.chaser.bubble_frames > 0:
+            self.draw_bubble(image, self.chaser.x - cx + 8, self.chaser.y - cy - 4, self.chaser.bubble_text)
 
         # 버틴 시간 (화면 좌표에 바로 그림 -> 카메라와 상관없이 항상 왼쪽 위)
         s = self.seconds()

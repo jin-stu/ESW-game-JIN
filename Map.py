@@ -123,6 +123,15 @@ class Map:
             return "X"
         return self.grid[ty][tx]
 
+    def doors(self):
+        # 통로(E) 칸 목록
+        result = []
+        for y, row in enumerate(self.grid):
+            for x, ch in enumerate(row):
+                if ch == "E":
+                    result.append((x, y))
+        return result
+
     def is_blocked(self, tx, ty):
         return self.get(tx, ty) in BLOCKED # 맵 밖은 "X"라서 막힘
 
