@@ -3,6 +3,7 @@ from PIL import Image
 from Joystick import Joystick
 from Title import Title
 from Dialogue import Dialogue
+from Transition import Transition
 from Chase import Chase
 from Ending import Ending
 from Record import Record
@@ -15,9 +16,10 @@ def main():
     title = Title(joystick)
     title.best = record.best
     dialogue = None
+    transition = None
     chase = None
     ending = None
-    state = "TITLE"                           # 지금 화면: TITLE, DIALOGUE, CHASE, ENDING
+    state = "TITLE"                           # 지금 화면: TITLE, DIALOGUE, TRANSITION, CHASE, ENDING
 
     while True:
         start = time.time()
@@ -33,9 +35,19 @@ def main():
             image = title.draw()
 
         elif state == "DIALOGUE":
-            result = dialogue.update()        # "end" / None
+            result = dialogue.update()        # "chase" / "zero" / "dream" / None
             image = dialogue.draw()
-            if result == "end":               # (임시) 대화가 끝나면 술래잡기. 분기는 3단계에서
+            if result == "chase":             # 호감도 100 -> 전환 연출 -> 술래잡기
+                transition = Transition()
+                state = "TRANSITION"
+            elif result is not None:          # 호감도 0 「연애재판」 / 대화 끝 「JANE DOE」
+                ending = Ending(joystick, result)
+                state = "ENDING"
+
+        elif state == "TRANSITION":
+            result = transition.update()      # "done" / None
+            image = transition.draw()
+            if result == "done":
                 chase = Chase(joystick)
                 state = "CHASE"
 
