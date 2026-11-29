@@ -4,6 +4,7 @@ from Map import Map
 from Player import Player
 from Chaser import Chaser
 from config import SCREEN, TILE, FPS, EXITS, ENTER_DELAY, REENTER_DELAY, AMBUSH_CHANCE, FONT_SMALL
+from config import START_ROOM, PLAYER_START, CHASER_START
 
 
 class Chase:
@@ -11,8 +12,8 @@ class Chase:
         self.joystick = joystick
         self.maps = {}                      # 한 번 만든 방은 저장해 두고 다시 씀
         self.player = Player(0, 0)
-        self.change_room("classroom1", 13, 13)
-        self.chaser = Chaser("classroom1", 24, 4)   # 1단계: 시작할 때 같은 교실 앞쪽에 있음
+        self.change_room(START_ROOM, PLAYER_START[0], PLAYER_START[1])
+        self.chaser = Chaser(START_ROOM, CHASER_START[0], CHASER_START[1])   # 술래도 같은 방에서 시작
         self.frames = 0                     # 버틴 프레임 수 (FPS로 나누면 초)
         self.enter_timer = 0                # 술래가 따라 들어오기까지 남은 프레임 (0이면 따라오는 중 아님)
         self.enter_room = None              # 술래가 들어올 방

@@ -20,6 +20,11 @@ SEARCH_MIN, SEARCH_MAX = 10, 20   # 숨은 플레이어를 찾아다니는 시�
 REENTER_DELAY = 10          # 술래가 포기하고 나간 뒤 다시 들어오기까지 (초)
 AMBUSH_CHANCE = 0.1         # 숨으려 할 때 술래가 그 안에 먼저 숨어 있을 확률 (매복)
 
+# 술래잡기 시작 위치: 방 이름, (칸 x, 칸 y)
+START_ROOM = "classroom1"
+PLAYER_START = (13, 13)     # 교실 가운데 아래쪽
+CHASER_START = (24, 4)      # 교실 앞쪽 오른편 (플레이어와 떨어진 곳)
+
 # 지나갈 수 없는 칸 / 숨을 수 있는 칸
 BLOCKED = {"X", "U", "L", "W", "B", "T", "D", "C", "K", "I", "G", "S", "s", "M", "P", "H"}
 HIDE_SPOTS = {"T", "H"}
