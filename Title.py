@@ -15,7 +15,7 @@ class Title:
         image = Image.new("RGB", (SCREEN, SCREEN), (14, 14, 34))
         draw = ImageDraw.Draw(image)
 
-        # 밤하늘 별 (seed를 고정해서 매번 같은 위치)
+        # 밤하늘 별
         random.seed(7)
         for i in range(40):
             x = random.randint(0, SCREEN - 1)

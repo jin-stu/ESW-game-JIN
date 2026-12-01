@@ -1,7 +1,8 @@
 import random
 from collections import deque
 from PIL import Image
-from config import BASE_DIR, TILE, FPS, CHASER_SPEED, SEARCH_MIN, SEARCH_MAX
+from config import BASE_DIR, TILE, FPS, CHASER_SPEED, SEARCH_MIN, SEARCH_MAX, PICKUP_TIME
+from config import DASH_LOOK, DASH_READY, DASH_SPEED, DASH_REST
 
 HIT_W, HIT_H = 10, 6                  # 발밑 충돌 박스 (플레이어와 같은 크기)
 DOWN, UP, RIGHT, LEFT = 0, 1, 2, 3    # 스프라이트 시트 줄 순서
@@ -24,7 +25,14 @@ class Chaser:
         #   search: 놓쳐서 마지막으로 본 곳 주변을 찾는 중
         #   leave : 찾다가 포기하고 방에서 나가는 중
         #   follow: 플레이어가 나간 문 쪽으로 가는 중
+        #   pickup: 떨어진 소지품을 주우러 가는 중 (줍고 나면 하던 일로 돌아감)
+        #   ready / dash / rest: 질주 예고(멈춤) -> 직선으로 질주 -> 숨 고르기
         self.state = "chase"
+        self.before_pickup = None           # 줍기 전에 하던 일 (상태, 목적지)
+        self.pickup_frames = 0              # 소지품 앞에서 줍고 있는 프레임 수
+        self.see_frames = 0                 # 쫓으면서 플레이어를 계속 본 프레임 수 (질주 조건)
+        self.dash_dir = (0, 0)              # 질주 방향 (상하좌우 중 하나)
+        self.dash_frames = 0                # 예고·숨 고르기 프레임 수
         self.last_seen = (tx, ty)           # 플레이어를 마지막으로 본 칸
         self.look = 0                       # 두리번거린 프레임 수 (0이면 걷는 중)
         self.search_frames = 0              # 앞으로 더 찾아다닐 프레임 수
@@ -96,12 +104,19 @@ class Chaser:
             return self.target
         return random.choice(candidates)
 
-    def nearest_door(self, game_map):
-        # BFS는 가까운 칸부터 방문하므로, 처음 만나는 통로(E)가 가장 가까운 문
+    def nearest(self, game_map, tiles):
+        # BFS는 가까운 칸부터 방문하므로, tiles 중 처음 만나는 칸이 가장 가까운 칸
+        # 걸어서 갈 수 있는 칸이 없으면 None
         for tile in self.bfs(game_map, self.target):
-            if game_map.get(tile[0], tile[1]) == "E":
+            if tile in tiles:
                 return tile
-        return self.target
+        return None
+
+    def nearest_door(self, game_map):
+        door = self.nearest(game_map, game_map.doors())
+        if door is None:
+            return self.target
+        return door
 
     def start_search(self, spot):
         self.state = "search"
@@ -109,28 +124,47 @@ class Chaser:
         self.look = 0
         self.search_frames = random.randint(SEARCH_MIN * FPS, SEARCH_MAX * FPS)
 
-    def update(self, game_map, player_tile, player_visible):
+    def update(self, game_map, player_tile, player_visible, item_tiles):
         # player_visible: 같은 방에 있고 숨지 않았으면 True
-        # 반환: 방에서 나갔으면 "left", 아니면 None
+        # item_tiles: 이 방에 떨어진 소지품 칸 목록
+        # 반환: 방에서 나갔으면 "left", 소지품을 다 주웠으면 "picked", 아니면 None
         if self.bubble_frames > 0:
             self.bubble_frames -= 1
 
+        # 질주 중이면 질주만 함
+        if self.state in ("ready", "dash", "rest"):
+            return self.update_dash(game_map)
+
+        # 소지품이 보이면 하던 일보다 먼저 주우러 감
+        if self.state != "pickup" and len(item_tiles) > 0:
+            item = self.nearest(game_map, item_tiles)
+            if item is not None:
+                self.start_pickup(item)
+        if self.state == "pickup":
+            return self.update_pickup(game_map)
+
         if player_visible:
-            if self.state == "search" or self.state == "leave":
-                self.say("찾았다!", 1.5)
+            if (self.state == "search" or self.state == "leave") and self.bubble_frames == 0:
+                self.say("찾았다!", 1.5)        # 다른 말을 하고 있으면 그 말을 먼저 보여 줌
             self.state = "chase"            # 보이면 쫓아감
             self.last_seen = player_tile
             self.goal = player_tile
             self.look = 0
-        elif self.state == "chase":
-            self.start_search(self.last_seen)   # 방금 놓침 -> 마지막으로 본 곳으로
-        elif self.state == "search":
-            self.search_frames -= 1
-            if self.search_frames <= 0:         # 오래 찾아도 없음 -> 포기하고 나감
-                self.state = "leave"
-                self.goal = self.nearest_door(game_map)
-                self.look = 0
-                self.say("여기 없나...", 1.5)
+            self.see_frames += 1
+            if self.see_frames >= DASH_LOOK * FPS and self.at_target():
+                if self.start_ready(player_tile):
+                    return None             # 5초 동안 계속 봄 -> 질주 예고
+        else:
+            self.see_frames = 0             # 한 번이라도 놓치면 처음부터 다시 셈
+            if self.state == "chase":
+                self.start_search(self.last_seen)   # 방금 놓침 -> 마지막으로 본 곳으로
+            elif self.state == "search":
+                self.search_frames -= 1
+                if self.search_frames <= 0:         # 오래 찾아도 없음 -> 포기하고 나감
+                    self.state = "leave"
+                    self.goal = self.nearest_door(game_map)
+                    self.look = 0
+                    self.say("여기 없나...", 1.5)
 
         if self.at_target():
             if self.target == self.goal:
@@ -142,6 +176,82 @@ class Chaser:
                     return None
                 if self.state == "leave":
                     return "left"               # 문에 도착: 방에서 나감
+            self.target = self.next_tile(game_map, self.target, self.goal)
+        self.move_to_target()
+        return None
+
+    def start_ready(self, player_tile):
+        # 질주 예고: 플레이어 쪽(상하좌우 중 더 먼 축)을 보고 멈춤
+        dx = player_tile[0] - self.target[0]
+        dy = player_tile[1] - self.target[1]
+        if dx == 0 and dy == 0:
+            return False
+        if abs(dx) >= abs(dy):
+            self.dash_dir = (1 if dx > 0 else -1, 0)
+            self.facing = RIGHT if dx > 0 else LEFT
+        else:
+            self.dash_dir = (0, 1 if dy > 0 else -1)
+            self.facing = DOWN if dy > 0 else UP
+        self.state = "ready"
+        self.dash_frames = 0
+        self.step = 0
+        self.say("놓치지 않아♥", DASH_READY + 1)
+        return True
+
+    def dash_end(self, game_map):
+        # 질주 방향으로 막힐 때까지 간 마지막 칸
+        x, y = self.target
+        while not game_map.is_blocked(x + self.dash_dir[0], y + self.dash_dir[1]):
+            x += self.dash_dir[0]
+            y += self.dash_dir[1]
+        return (x, y)
+
+    def update_dash(self, game_map):
+        if self.state == "ready":
+            self.dash_frames += 1
+            if self.dash_frames >= DASH_READY * FPS:
+                end = self.dash_end(game_map)
+                if end == self.target:          # 바로 앞이 막혀 있으면 질주 안 함
+                    self.state = "chase"
+                    self.see_frames = 0
+                    return None
+                self.state = "dash"
+                self.target = end
+                self.goal = end
+            return None
+        if self.state == "dash":
+            self.move_to_target()
+            if self.at_target():                # 끝까지 달림 -> 숨 고르기
+                self.state = "rest"
+                self.dash_frames = 0
+                self.step = 0
+            return None
+        # rest
+        self.dash_frames += 1
+        if self.dash_frames >= DASH_REST * FPS:
+            self.state = "chase"
+            self.see_frames = 0
+        return None
+
+    def start_pickup(self, item):
+        self.before_pickup = (self.state, self.goal)
+        self.state = "pickup"
+        self.goal = item
+        self.pickup_frames = 0
+        self.look = 0
+
+    def update_pickup(self, game_map):
+        if self.at_target() and self.target == self.goal:
+            # 소지품 앞에 도착: PICKUP_TIME초 동안 멈춰서 줍기
+            self.step = 0
+            self.pickup_frames += 1
+            if self.pickup_frames == 1:
+                self.say("항붕이 거다♥", PICKUP_TIME)
+            if self.pickup_frames >= PICKUP_TIME * FPS:
+                self.state, self.goal = self.before_pickup     # 하던 일로 돌아감
+                return "picked"
+            return None
+        if self.at_target():
             self.target = self.next_tile(game_map, self.target, self.goal)
         self.move_to_target()
         return None
@@ -176,9 +286,12 @@ class Chaser:
 
     def move_to_target(self):
         # 목표 칸 쪽으로 speed만큼 이동 (남은 거리가 더 짧으면 딱 그만큼만)
+        speed = self.speed
+        if self.state == "dash":
+            speed = DASH_SPEED
         target_x, target_y = self.target[0] * TILE, self.target[1] * TILE - 8
-        dx = max(-self.speed, min(self.speed, target_x - self.x))
-        dy = max(-self.speed, min(self.speed, target_y - self.y))
+        dx = max(-speed, min(speed, target_x - self.x))
+        dy = max(-speed, min(speed, target_y - self.y))
         self.x += dx
         self.y += dy
 

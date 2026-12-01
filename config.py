@@ -13,12 +13,33 @@ FPS = 20
 FRAME_TIME = 1 / FPS
 SCREEN = 240
 TILE = 16
-SPEED = 5 # 플레이어 이동 속도
-CHASER_SPEED = 5            # 술래 이동 속도 (플레이어와 같게 시작, 나중에 난이도·질주에 사용)
-ENTER_DELAY = 7             # 플레이어가 방을 옮긴 뒤 술래가 따라 들어오기까지 (초)
+SPEED = 5                   # 플레이어 이동 속도
+CHASER_SPEED = 5            # 술래 이동 속도 (플레이어와 같음)
 SEARCH_MIN, SEARCH_MAX = 10, 20   # 숨은 플레이어를 찾아다니는 시간 (초, 이 사이에서 무작위)
-REENTER_DELAY = 10          # 술래가 포기하고 나간 뒤 다시 들어오기까지 (초)
-AMBUSH_CHANCE = 0.1         # 숨으려 할 때 술래가 그 안에 먼저 숨어 있을 확률 (매복)
+PICKUP_TIME = 3             # 술래가 떨어진 소지품을 줍는 데 걸리는 시간 (초)
+TRAP_MAX = 3                # 한 방에 놓일 수 있는 올가미 수
+TRAP_LENGTH = 4             # 올가미를 풀 때 눌러야 하는 키 개수
+TRAP_KEYS = ["up", "down", "left", "right", "A", "B"]   # 올가미 풀기에 나오는 키
+LOCK_LENGTH = 4             # 잠긴 문을 열 때 눌러야 하는 키 개수
+LOCK_KEYS = ["A", "B"]      # 잠긴 문 열기에 나오는 키
+SMELL_MIN, SMELL_MAX = 30, 60   # 항내가 퍼지는 간격 (초, 이 사이에서 무작위)
+SMELL_TIME = 5              # 항내가 남아 있는 시간 (초): 이동이 상하좌우 반대로
+DASH_LOOK = 5               # 쫓는 중 플레이어를 이만큼 계속 보면 질주 (초)
+DASH_READY = 0.5            # 질주 전에 멈춰서 예고하는 시간 (초)
+DASH_SPEED = 12             # 질주 속도 (한 프레임에 움직이는 픽셀, 16보다 작아야 칸을 건너뛰지 않음)
+DASH_REST = 1               # 질주가 끝난 뒤 숨 고르는 시간 (초)
+
+# 난이도: 버틴 시간(time초)이 지나면 그 줄의 값으로 바뀜
+#   enter   : 플레이어가 방을 옮긴 뒤 술래가 따라 들어오기까지 (초)
+#   reenter : 술래가 포기하고 나간 뒤 다시 들어오기까지 (초)
+#   trap    : 술래가 올가미를 놓는 간격 (초)
+#   lock    : 술래가 문을 지나갈 때 잠글 확률 (감금)
+#   ambush  : 숨으려 할 때 술래가 먼저 숨어 있을 확률 (매복)
+DIFFICULTY = [
+    {"time": 0,   "enter": 7, "reenter": 10, "trap": 15, "lock": 0.3, "ambush": 0.10},
+    {"time": 60,  "enter": 5, "reenter": 8,  "trap": 10, "lock": 0.4, "ambush": 0.15},
+    {"time": 120, "enter": 4, "reenter": 6,  "trap": 7,  "lock": 0.5, "ambush": 0.20},
+]
 
 # 술래잡기 시작 위치: 방 이름, (칸 x, 칸 y)
 START_ROOM = "classroom1"

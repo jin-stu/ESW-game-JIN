@@ -1,3 +1,4 @@
+import random
 from PIL import Image
 from config import BASE_DIR, TILE, SPEED, HIDE_SPOTS
 
@@ -12,8 +13,18 @@ class Player:
         self.step = 0                               # 걸은 프레임 수 (애니메이션용)
         self.hidden = False
         self.hide_spot = None                       # 숨은 곳 칸 (매복 판정에 사용)
+        self.trap_keys = []                         # 풀기 키 순서 (비어 있으면 안 걸린 상태)
+        self.trap_pool = []                         # 이번에 나올 수 있는 키 종류
+        self.trap_index = 0                         # 지금 눌러야 하는 키 번호
+        self.trap_wrong = 0                         # 틀렸을 때 빨갛게 보여 줄 남은 프레임
 
-    def update(self, joystick, game_map):
+    def update(self, joystick, game_map, reverse=False):
+        # reverse: 항내가 퍼져 있으면 True -> 이동이 상하좌우 반대
+        # 올가미에 걸렸거나 잠긴 문 앞이면 키 입력만 받음
+        if self.is_trapped():
+            self.update_trap(joystick)
+            return
+
         # 숨어 있으면 A로 나오기만 가능
         if self.hidden:
             if joystick.pressed["A"]:
@@ -30,6 +41,8 @@ class Player:
         if joystick.held["right"]: dx += SPEED
         if joystick.held["up"]:    dy -= SPEED
         if joystick.held["down"]:  dy += SPEED
+        if reverse:
+            dx, dy = -dx, -dy
 
         # 바라보는 방향 (대각선이면 좌우 우선)
         if dx < 0:   self.facing = LEFT
@@ -45,6 +58,35 @@ class Player:
             self.y += dy                            # 그다음 y만
             moved = True
         self.step = self.step + 1 if moved else 0
+
+    def snared(self, length, pool):
+        # 올가미에 걸리거나 잠긴 문에 막힘: pool 안의 키로 무작위 순서 만들기
+        self.trap_pool = pool
+        self.trap_keys = []
+        for i in range(length):
+            self.trap_keys.append(random.choice(pool))
+        self.trap_index = 0
+        self.trap_wrong = 0
+        self.step = 0
+
+    def is_trapped(self):
+        return len(self.trap_keys) > 0
+
+    def update_trap(self, joystick):
+        # 맞는 키를 누르면 다음 키로, 틀리면 처음부터. 다 누르면 풀림
+        # (pool에 없는 키는 무시: 잠긴 문에서는 방향키를 눌러도 틀린 걸로 치지 않음)
+        if self.trap_wrong > 0:
+            self.trap_wrong -= 1
+        for name in self.trap_pool:
+            if joystick.pressed[name]:
+                if name == self.trap_keys[self.trap_index]:
+                    self.trap_index += 1
+                    if self.trap_index == len(self.trap_keys):
+                        self.trap_keys = []             # 풀림
+                else:
+                    self.trap_index = 0
+                    self.trap_wrong = 6                 # 0.3초 동안 빨갛게
+                return
 
     def hitbox(self, x, y):
         left = x + (16 - HIT_W) // 2
