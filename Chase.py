@@ -6,8 +6,12 @@ from Chaser import Chaser
 from Items import Items
 from Traps import Traps
 from Doors import Doors
+from Light import Light
+from Escape import Escape
 from config import SCREEN, TILE, FPS, EXITS, DIFFICULTY, FONT_SMALL
 from config import START_ROOM, PLAYER_START, CHASER_START
+
+FRONT = {0: (0, 1), 1: (0, -1), 2: (1, 0), 3: (-1, 0)}   # 보는 방향(아래, 위, 오른쪽, 왼쪽) -> 한 칸 앞
 from config import TRAP_LENGTH, TRAP_KEYS, LOCK_LENGTH, LOCK_KEYS, SMELL_MIN, SMELL_MAX, SMELL_TIME, FONT_BOLD
 
 
@@ -34,9 +38,11 @@ class Chase:
         self.enter_room = None              # 술래가 들어올 방
         self.enter_door = None              # 술래가 들어올 문 칸 (E)
         self.enter_spot = None              # 플레이어가 그 방에 들어온 칸
+        self.left_while_hidden = False      # 숨어 있는 동안 술래가 이 방을 찾다가 나간 적이 있는지
         self.ambush_frames = 0              # 매복 장면이 남은 프레임 (0이면 매복 아님)
         self.red = Image.new("RGBA", (SCREEN, SCREEN), (120, 0, 20, 70))  # 매복 장면 붉은 화면
-        self.veil = Image.new("RGBA", (SCREEN, SCREEN), (0, 0, 10, 200))   # 숨었을 때 시야 제한
+        self.light = Light()                # 밤 화면 + 손전등
+        self.escape = Escape()              # 탈출 암호와 힌트
 
     def change_room(self, room, tx, ty):
         if room not in self.maps:
@@ -46,7 +52,7 @@ class Chase:
         self.player.set_tile(tx, ty)
 
     def update(self):
-        # 반환값: 게임이 끝났으면 엔딩 종류("caught"), 아니면 None
+        # 반환값: 게임이 끝났으면 엔딩 종류("caught", "ambush", "found", "escape"), 아니면 None
         if self.ambush_frames > 0:          # 매복 장면 재생 중: 입력 받지 않고 기다렸다가 엔딩
             self.ambush_frames -= 1
             if self.ambush_frames == 0:
@@ -55,22 +61,14 @@ class Chase:
 
         self.frames += 1
         self.update_level()
-        if self.joystick.pressed["B"] and not self.player.hidden and not self.player.is_trapped():
-            self.items.drop(self.room, self.player.foot_tile())   # 발밑에 소지품 떨어뜨리기
-
         self.update_smell()
-        was_hidden = self.player.hidden
-        was_trapped = self.player.is_trapped()
-        self.player.update(self.joystick, self.map, self.smell_frames > 0)
-        if not was_hidden and self.player.hidden:
-            if self.check_ambush():
-                return None
-        if was_trapped and not self.player.is_trapped():
-            self.released()
-        self.check_trap()
-        self.check_locked_door()
-        if not self.player.is_trapped():
-            self.check_exit()
+        self.escape.update()
+        if self.escape.typing:
+            # 유리문 앞에서 암호 입력 중: 움직이지 않고 누른 키를 암호로 받음 (아름이는 계속 움직임)
+            if self.escape.type_key(self.joystick):
+                return "escape"
+        elif self.update_player():
+            return None                     # 매복 장면 시작
 
         self.update_enter_timer()
 
@@ -87,9 +85,42 @@ class Chase:
             self.chaser_left()
         elif result == "picked":
             self.items.pick(self.chaser.room, self.chaser.foot_tile())
+        elif result == "found":
+            return "found"                  # 계속 숨어 있다가 들킴
         elif visible and self.is_caught():
             return "caught"
         return None
+
+    def update_player(self):
+        # 플레이어 입력 처리. 매복 장면이 시작됐으면 True
+        free = not self.player.hidden and not self.player.is_trapped()
+        if self.joystick.pressed["B"] and free:
+            self.items.drop(self.room, self.player.foot_tile())   # 발밑에 소지품 떨어뜨리기
+        if self.joystick.pressed["A"] and free:
+            if self.escape.interact(self.room, self.looking_at()):
+                return False                # 힌트를 봤거나 유리문 입력창을 열었으면 이번엔 숨기/이동 없음
+
+        was_hidden = self.player.hidden
+        was_trapped = self.player.is_trapped()
+        self.player.update(self.joystick, self.map, self.smell_frames > 0)
+        if not was_hidden and self.player.hidden:
+            if self.check_ambush():
+                return True
+        if not self.player.hidden:
+            self.left_while_hidden = False  # 숨은 곳에서 나오면 처음부터 다시
+        if was_trapped and not self.player.is_trapped():
+            self.released()
+        self.check_trap()
+        self.check_locked_door()
+        if not self.player.is_trapped():
+            self.check_exit()
+        return False
+
+    def looking_at(self):
+        # 플레이어가 바라보는 앞 2칸 (칠판처럼 벽에 붙어 있어 한 칸 떨어진 물건도 닿게)
+        tx, ty = self.player.foot_tile()
+        dx, dy = FRONT[self.player.facing]
+        return [(tx + dx, ty + dy), (tx + 2 * dx, ty + 2 * dy)]
 
     def level(self):
         # 지금 난이도 값 (DIFFICULTY 표의 한 줄)
@@ -180,6 +211,8 @@ class Chase:
 
     def chaser_left(self):
         # 술래가 찾다가 포기하고 나감 -> 난이도의 reenter초 뒤 이 방의 아무 문으로 다시 들어옴
+        if self.player.hidden and self.chaser.room == self.room:
+            self.left_while_hidden = True   # 숨은 방을 찾다가 나감 -> 다시 들어올 때까지 계속 숨어 있으면 들킴
         self.chaser.room = None
         self.enter_room = self.room
         self.enter_door = random.choice(self.map.doors())
@@ -230,6 +263,9 @@ class Chase:
             if self.enter_timer == 0:
                 self.chaser.enter(self.enter_room, self.enter_door, self.enter_spot)
                 self.lock_door(self.enter_room, self.enter_door)     # 들어온 문을 잠글 수도 있음
+                # 한 번 나갔다 왔는데도 같은 곳에 계속 숨어 있음 -> 이번엔 숨은 곳으로 곧장 감
+                if self.left_while_hidden and self.player.hidden and self.enter_room == self.room:
+                    self.chaser.seek(self.player.foot_tile())
 
     def draw_bubble(self, image, x, y, text):
         # (x, y): 말풍선 꼬리 끝 위치 (화면 좌표)
@@ -293,22 +329,31 @@ class Chase:
         else:
             self.player.draw(image, cx, cy)
 
+        # 밤: 항붕이 주변만 둥글게 밝게. 숨어 있으면 손전등도 꺼져서 화면 전체가 어두움
+        if self.player.hidden:
+            image = self.light.night(image)
+        else:
+            image = self.light.apply(image, self.player.x - cx + 8, self.player.y - cy + 14)
+        # 아름이 눈은 어둠 속에서도 빛남
+        if self.chaser.room == self.room:
+            self.chaser.draw_eyes(image, cx, cy)
+        self.escape.draw_dots(image, self.room, cx, cy)       # 힌트·유리문 위치 점
+
         if self.smell_frames > 0:
             image.alpha_composite(self.yellow)                  # 항내가 퍼져 있음
-
-        if self.player.hidden:
-            image.alpha_composite(self.veil)
 
         if self.ambush_frames > 0:
             image.alpha_composite(self.red)
 
-        # 술래 말풍선 (시야 제한 위에 그려서 숨어 있어도 보임)
+        # 술래 말풍선 (밤 처리 뒤에 그려서 어두운 곳에서도 보임)
         if self.chaser.room == self.room and self.chaser.bubble_frames > 0:
             self.draw_bubble(image, self.chaser.x - cx + 8, self.chaser.y - cy - 4, self.chaser.bubble_text)
 
-        # 올가미에 걸렸으면 풀기 키 표시
+        # 올가미에 걸렸으면 풀기 키 표시, 아니면 힌트 문구나 암호 입력창
         if self.player.is_trapped():
             self.draw_trap_keys(image)
+        else:
+            self.escape.draw_ui(image)
 
         # 난이도가 올랐을 때 알림 (화면 위쪽 가운데)
         if self.notice_frames > 0:

@@ -1,4 +1,5 @@
 import json
+import random
 from PIL import Image, ImageDraw
 from config import BASE_DIR, SCREEN, FPS, FONT_NORMAL, FONT_BOLD, FONT_SMALL
 
@@ -6,8 +7,8 @@ BOX_TOP = 168                 # 대화창 위쪽 y
 TEXT_WIDTH = 218              # 대화창 한 줄에 들어가는 글자 폭 (px)
 LINES_PER_PAGE = 3            # 한 페이지에 보이는 줄 수
 TEXT_SPEED = 2                # 한 프레임에 새로 나타나는 글자 수
-CHOICE_TOP = 86               # 첫 번째 선택지 위쪽 y
-CHOICE_GAP = 26               # 선택지 사이 간격
+CHOICE_BOX_TOP = 146          # 선택지일 때 대화창 위쪽 y (얼굴을 가리지 않게 아래쪽에 모음)
+CHOICE_GAP = 20               # 선택지 사이 간격
 
 
 def face_name(love):
@@ -27,31 +28,40 @@ class Dialogue:
         with open(f"{BASE_DIR}/data/dialogue.json", encoding="utf-8") as f:
             data = json.load(f)
         self.love = data["start"]           # 호감도 (0 ~ 100)
-        self.scenes = data["scenes"]
+        # 장면 목록에서 count개를 무작위로 뽑음: 순서도 섞이고, 한 판 안에서 같은 장면은 다시 안 나옴
+        count = min(data.get("count", len(data["scenes"])), len(data["scenes"]))
+        self.scenes = random.sample(data["scenes"], count)
         self.max_lines = data.get("max_lines", [])     # 호감도 100이 됐을 때 대사 (술래잡기 직전)
         self.zero_lines = data.get("zero_lines", [])   # 호감도 0이 됐을 때 대사 (「연애재판」 직전)
 
         self.cg = {}                        # 표정별 그림
         for name in ["cold", "normal", "obsess", "yandere"]:
             self.cg[name] = Image.open(f"{BASE_DIR}/assets/cg/areum_{name}.png").convert("RGBA")
-        self.box = self.make_box()          # 대화창 (반투명이라 미리 한 장 만들어 둠)
+        self.box = self.make_box(BOX_TOP)               # 대화창 (반투명이라 미리 만들어 둠)
+        self.choice_box = self.make_box(CHOICE_BOX_TOP) # 선택지용 큰 대화창
         self.frames = 0                     # ▼ 깜빡임용
-        self.change_text = ""               # 호감도 변화 표시 ("+20" 등)
+        self.change_text = ""               # 호감도 변화 표시 ("+10" 등)
         self.change_frames = 0              # 호감도 변화 표시가 남은 프레임
 
         # part: 지금 보여 주는 부분
+        #   intro : 맨 처음 한 번 나오는 도입 대사 (선택지 없음)
         #   lines : 장면 대사
         #   choice: 질문과 선택지
         #   reply : 고른 선택지에 대한 반응 대사
         #   max   : 호감도 100 대사 -> 끝나면 "chase"
         #   zero  : 호감도 0 대사   -> 끝나면 "zero"
-        self.scene_index = 0
-        self.start_scene()
+        self.scene_index = -1               # 아직 첫 장면 시작 전
+        intro = data.get("intro", [])
+        if len(intro) > 0:
+            self.part = "intro"
+            self.start_lines(intro)
+        else:
+            self.next_scene()
 
-    def make_box(self):
+    def make_box(self, top):
         box = Image.new("RGBA", (SCREEN, SCREEN))
         draw = ImageDraw.Draw(box)
-        draw.rounded_rectangle((4, BOX_TOP, SCREEN - 5, SCREEN - 5), 6, fill=(16, 12, 28, 215), outline=(200, 190, 230, 255))
+        draw.rounded_rectangle((4, top, SCREEN - 5, SCREEN - 5), 6, fill=(16, 12, 28, 215), outline=(200, 190, 230, 255))
         return box
 
     # ---------------- 장면 진행 ----------------
@@ -213,7 +223,12 @@ class Dialogue:
     # ---------------- 그리기 ----------------
     def draw(self):
         image = self.cg[face_name(self.love)].copy()
-        image.alpha_composite(self.box)
+        if self.part == "choice":
+            top = CHOICE_BOX_TOP            # 질문 + 선택지 3개가 들어가는 큰 창
+            image.alpha_composite(self.choice_box)
+        else:
+            top = BOX_TOP
+            image.alpha_composite(self.box)
         draw = ImageDraw.Draw(image)
 
         # 왼쪽 위 호감도 (+ 방금 바뀐 값)
@@ -230,8 +245,8 @@ class Dialogue:
         # 이름표 (내레이션이면 없음)
         if self.who != "":
             w = int(FONT_BOLD.getlength(self.who)) + 14
-            draw.rounded_rectangle((10, BOX_TOP - 18, 10 + w, BOX_TOP + 2), 4, fill=(60, 40, 90), outline=(200, 190, 230))
-            draw.text((17, BOX_TOP - 16), self.who, font=FONT_BOLD, fill=(255, 255, 255))
+            draw.rounded_rectangle((10, top - 18, 10 + w, top + 2), 4, fill=(60, 40, 90), outline=(200, 190, 230))
+            draw.text((17, top - 16), self.who, font=FONT_BOLD, fill=(255, 255, 255))
 
         # 대사 (선택지일 때는 질문): 앞에서부터 shown 글자만큼만
         if self.part == "choice":
@@ -242,7 +257,7 @@ class Dialogue:
             color = (190, 200, 230)
         left = self.shown
         for i, row in enumerate(self.pages[self.page_index]):
-            draw.text((12, BOX_TOP + 8 + i * 19), row[:max(0, left)], font=FONT_NORMAL, fill=color)
+            draw.text((12, top + 8 + i * 19), row[:max(0, left)], font=FONT_NORMAL, fill=color)
             left -= len(row)
 
         if self.part == "choice":
@@ -252,11 +267,11 @@ class Dialogue:
         return image
 
     def draw_choices(self, draw):
+        # 질문(첫 줄) 아래에 선택지 3개를 대화창 안에 세로로
         for i, choice in enumerate(self.choices):
-            top = CHOICE_TOP + i * CHOICE_GAP
+            top = CHOICE_BOX_TOP + 28 + i * CHOICE_GAP
             if i == self.cursor:
-                draw.rounded_rectangle((20, top, SCREEN - 21, top + 21), 5, fill=(60, 40, 90), outline=(255, 210, 90), width=2)
-                draw.text((30, top + 11), "▶ " + choice["text"], font=FONT_BOLD, fill=(255, 230, 160), anchor="lm")
+                draw.rounded_rectangle((10, top, SCREEN - 11, top + 18), 4, fill=(60, 40, 90), outline=(255, 210, 90))
+                draw.text((18, top + 9), "▶ " + choice["text"], font=FONT_BOLD, fill=(255, 230, 160), anchor="lm")
             else:
-                draw.rounded_rectangle((20, top, SCREEN - 21, top + 21), 5, fill=(16, 12, 28), outline=(150, 140, 180))
-                draw.text((30, top + 11), "  " + choice["text"], font=FONT_NORMAL, fill=(220, 220, 235), anchor="lm")
+                draw.text((18, top + 9), "  " + choice["text"], font=FONT_NORMAL, fill=(220, 220, 235), anchor="lm")

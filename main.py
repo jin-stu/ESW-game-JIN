@@ -52,7 +52,7 @@ def main():
                 state = "CHASE"
 
         elif state == "CHASE":
-            result = chase.update()           # 엔딩 종류("caught", "ambush") / None
+            result = chase.update()           # 엔딩 종류("caught", "ambush", "found", "escape") / None
             image = chase.draw()
             if result is not None:
                 seconds = chase.seconds()

@@ -1,6 +1,6 @@
 import random
 from collections import deque
-from PIL import Image
+from PIL import Image, ImageFilter
 from config import BASE_DIR, TILE, FPS, CHASER_SPEED, SEARCH_MIN, SEARCH_MAX, PICKUP_TIME
 from config import DASH_LOOK, DASH_READY, DASH_SPEED, DASH_REST
 
@@ -17,6 +17,9 @@ class Chaser:
     def __init__(self, room, tx, ty):
         self.room = room                    # 술래가 지금 있는 방 (None이면 방 밖)
         self.sheet = Image.open(f"{BASE_DIR}/assets/sprites/character_areum_yandere.png").convert("RGBA")
+        # 어둠 속에서 빛나는 눈: 눈만 있는 시트 + 번진 빛 (시트 배치는 몸 시트와 같음, 뒷모습 줄은 비어 있음)
+        self.eyes = Image.open(f"{BASE_DIR}/assets/sprites/character_areum_yandere_eyes.png").convert("RGBA")
+        self.glow = self.eyes.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.GaussianBlur(2))   # 눈을 키워서 흐리게
         self.speed = CHASER_SPEED           # 나중에 난이도·질주 능력에서 바꿀 값
         self.facing = DOWN
         self.step = 0                       # 걸은 프레임 수 (애니메이션용)
@@ -27,6 +30,7 @@ class Chaser:
         #   follow: 플레이어가 나간 문 쪽으로 가는 중
         #   pickup: 떨어진 소지품을 주우러 가는 중 (줍고 나면 하던 일로 돌아감)
         #   ready / dash / rest: 질주 예고(멈춤) -> 직선으로 질주 -> 숨 고르기
+        #   seek  : 숨은 곳을 알아챔 -> 그 칸으로 곧장 감 (도착하면 잡힘)
         self.state = "chase"
         self.before_pickup = None           # 줍기 전에 하던 일 (상태, 목적지)
         self.pickup_frames = 0              # 소지품 앞에서 줍고 있는 프레임 수
@@ -127,7 +131,8 @@ class Chaser:
     def update(self, game_map, player_tile, player_visible, item_tiles):
         # player_visible: 같은 방에 있고 숨지 않았으면 True
         # item_tiles: 이 방에 떨어진 소지품 칸 목록
-        # 반환: 방에서 나갔으면 "left", 소지품을 다 주웠으면 "picked", 아니면 None
+        # 반환: 방에서 나갔으면 "left", 소지품을 다 주웠으면 "picked",
+        #       숨은 플레이어에게 도착했으면 "found", 아니면 None
         if self.bubble_frames > 0:
             self.bubble_frames -= 1
 
@@ -176,6 +181,9 @@ class Chaser:
                     return None
                 if self.state == "leave":
                     return "left"               # 문에 도착: 방에서 나감
+                if self.state == "seek":
+                    self.step = 0
+                    return "found"              # 숨은 곳 앞에 도착
             self.target = self.next_tile(game_map, self.target, self.goal)
         self.move_to_target()
         return None
@@ -269,6 +277,13 @@ class Chaser:
         self.last_seen = spot
         self.start_search(spot)
 
+    def seek(self, tile):
+        # 숨은 곳을 이미 알고 있음: 찾지 않고 그 칸으로 곧장 감
+        self.state = "seek"
+        self.goal = tile
+        self.look = 0
+        self.say("숨바꼭질은 끝이야♥", 2)
+
     def look_around(self, game_map):
         # 제자리에서 방향을 바꿔 가며 두리번, 시간이 지나면 근처 다른 칸으로
         self.step = 0
@@ -306,10 +321,23 @@ class Chaser:
         else:
             self.step = 0
 
-    def draw(self, image, camera_x, camera_y):
+    def frame_box(self):
+        # 시트에서 지금 그릴 칸 (걷는 중이면 걸음 칸, 서 있으면 1번 칸)
         if self.step > 0:
             col = self.step // 4 % 4
         else:
             col = 1
-        frame = self.sheet.crop((col * 16, self.facing * 24, col * 16 + 16, self.facing * 24 + 24))
+        return (col * 16, self.facing * 24, col * 16 + 16, self.facing * 24 + 24)
+
+    def draw(self, image, camera_x, camera_y):
+        frame = self.sheet.crop(self.frame_box())
         image.alpha_composite(frame, (self.x - camera_x, self.y - camera_y))
+
+    def draw_eyes(self, image, camera_x, camera_y):
+        # 밤 처리가 끝난 화면 위에 눈만 다시 그림 -> 어두운 곳에서도 붉은 눈이 보임
+        box = self.frame_box()
+        pos = (self.x - camera_x, self.y - camera_y)
+        glow = self.glow.crop(box)
+        image.alpha_composite(glow, pos)
+        image.alpha_composite(glow, pos)            # 두 번 겹쳐서 빛을 진하게
+        image.alpha_composite(self.eyes.crop(box), pos)
